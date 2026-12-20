@@ -1,0 +1,11 @@
+xsim.dir/
+*.jou
+*.log
+*.pb
+*.wdb
+webtalk*
+.Xil/
+xsim.covdb/
+xsim.codeCov/
+work/
+*.vcd
