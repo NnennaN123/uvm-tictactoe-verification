@@ -444,6 +444,8 @@ package ttt_pkg;
         send(4);
         restart();
         send(4);
+        restart();
+        send (2); send (0); send(4); send(1); send(6);
         endtask
     endclass
 

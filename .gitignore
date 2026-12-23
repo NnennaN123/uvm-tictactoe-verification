@@ -11,3 +11,4 @@ work/
 *.vcd
 directed.txt
 random.txt
+mutate_debug.txt
