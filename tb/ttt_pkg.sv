@@ -219,6 +219,67 @@ package ttt_pkg;
         endfunction
     endclass
 
+
+
+    // ---------- Section 3d: functional coverage ----------
+  // Records which situations the tests reached. Fed by the monitor, like the scoreboard.
+  class ttt_coverage extends uvm_subscriber #(ttt_item);
+    `uvm_component_utils(ttt_coverage)
+
+    logic [3:0] pos;
+    bit         ng;
+    logic [1:0] win;
+    logic       ill;
+    int         tally [4][2];     // [winner][illegal], printed at the end so missed cells are visible
+
+    covergroup ttt_cg;
+      cp_pos: coverpoint pos iff (!ng) {
+        bins sq[]         = {[0:8]};     // each square gets its own bin
+        bins out_of_range = {[9:15]};
+      }
+      cp_new: coverpoint ng {
+        bins move     = {0};
+        bins new_game = {1};
+      }
+      cp_winner: coverpoint win {
+        bins none  = {0};
+        bins x_win = {1};
+        bins o_win = {2};
+        bins draw  = {3};
+      }
+      cp_illegal: coverpoint ill {
+        bins ok  = {0};
+        bins bad = {1};
+      }
+      // every square tried while illegal (occupied), plus out of range
+      x_pos_ill: cross cp_pos, cp_illegal {
+        ignore_bins impossible = binsof(cp_pos.out_of_range) && binsof(cp_illegal.ok);
+      }
+      // the winning move, and a move after each kind of game end
+      x_win_ill: cross cp_winner, cp_illegal iff (!ng);
+    endgroup
+
+    function new(string name, uvm_component parent);
+      super.new(name, parent);
+      ttt_cg = new();
+    endfunction
+
+    function void write(ttt_item t);
+      pos = t.move_pos;
+      ng  = t.new_game;
+      win = t.winner;
+      ill = t.illegal;
+      ttt_cg.sample();
+      if (!t.new_game && !$isunknown(t.winner) && !$isunknown(t.illegal))
+        tally[t.winner][t.illegal]++;
+    endfunction
+
+    function void report_phase(uvm_phase phase);
+      `uvm_info("COV", $sformatf("functional coverage %0.1f%%", ttt_cg.get_inst_coverage()), UVM_LOW)
+      for (int w = 0; w < 4; w++)
+        `uvm_info("COV", $sformatf("winner=%0d  ok=%0d  illegal=%0d", w, tally[w][0], tally[w][1]), UVM_LOW)
+    endfunction
+  endclass
     // ---------- Section 4: agent and environment ----------
   // The agent bundles sequencer, driver and monitor for one interface.
     class ttt_agent extends uvm_agent;
@@ -252,6 +313,7 @@ package ttt_pkg;
         `uvm_component_utils(ttt_env)
         ttt_agent      agt;
         ttt_scoreboard scb;
+        ttt_coverage   cov;
 
         function new(string name, uvm_component parent);
         super.new(name, parent);
@@ -261,11 +323,14 @@ package ttt_pkg;
         super.build_phase(phase);
         agt = ttt_agent::type_id::create("agt", this);
         scb = ttt_scoreboard::type_id::create("scb", this);
+        cov = ttt_coverage::type_id::create("cov", this);
         endfunction
 
         function void connect_phase(uvm_phase phase);
         super.connect_phase(phase);
-        agt.mon.ap.connect(scb.imp);   // monitor broadcasts, scoreboard listens
+        agt.mon.ap.connect(scb.imp);   // monitor broadcasts, scoreboard listens      
+        agt.mon.ap.connect(cov.analysis_export);               
+        
         endfunction
     endclass
 
@@ -441,4 +506,27 @@ package ttt_pkg;
         phase.drop_objection(this);
         endtask
   endclass
+
+
+
+    class ttt_all_test extends ttt_one_move_test;
+        `uvm_component_utils(ttt_all_test)
+
+        function new(string name, uvm_component parent);
+        super.new(name, parent);
+        endfunction
+
+        task run_phase(uvm_phase phase);
+        ttt_directed_seq d;
+        ttt_random_seq   r;
+        phase.raise_objection(this);
+        d = ttt_directed_seq::type_id::create("d");
+        d.start(env.agt.sqr);
+        r = ttt_random_seq::type_id::create("r");
+        r.n = 500;
+        r.start(env.agt.sqr);
+        #100;
+        phase.drop_objection(this);
+        endtask
+    endclass
 endpackage
