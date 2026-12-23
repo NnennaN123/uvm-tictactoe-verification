@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tic-Tac-Toe: play and replay</title>
+<style>
+  :root {
+    --bg: #fafaf7; --fg: #1c1c1a; --muted: #5f5e5a; --card: #ffffff; --line: #d3d2cb;
+    --x: #1f5fbf; --o: #b34a00; --accent: #1f5fbf; --bad: #b3261e; --good: #1e7a46;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161614; --fg: #ecebe6; --muted: #a3a29b; --card: #1f1f1c; --line: #3a3935;
+      --x: #7db0ff; --o: #ffa266; --accent: #7db0ff; --bad: #ff8a80; --good: #6fd69a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  h2 { font-size: 1.05rem; margin: 20px 0 8px; }
+  p { margin: 6px 0; }
+  .muted { color: var(--muted); font-size: 0.92rem; }
+  a { color: var(--accent); }
+  .tabs { display: flex; gap: 8px; margin: 18px 0 14px; }
+  .tabs button { font: inherit; padding: 8px 16px; border: 1px solid var(--line); border-radius: 8px;
+                 background: var(--card); color: var(--fg); cursor: pointer; }
+  .tabs button[aria-selected="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .row { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+  .board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; width: min(78vw, 300px); }
+  .sq { aspect-ratio: 1; font: 700 2.4rem/1 system-ui, sans-serif; border: 2px solid var(--line);
+        border-radius: 10px; background: var(--card); color: var(--fg); cursor: pointer; padding: 0; }
+  .sq:hover { border-color: var(--accent); }
+  .sq:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .sq.x { color: var(--x); } .sq.o { color: var(--o); }
+  .sq.win { border-color: var(--good); box-shadow: inset 0 0 0 2px var(--good); }
+  .sq.flash { border-color: var(--bad); }
+  .board.static .sq { cursor: default; }
+  .panel { flex: 1 1 260px; min-width: 240px; }
+  .status { font-weight: 600; min-height: 1.6em; }
+  .status.bad { color: var(--bad); } .status.good { color: var(--good); }
+  table.out { border-collapse: collapse; width: 100%; font: 0.9rem ui-monospace, Menlo, Consolas, monospace; }
+  table.out td { padding: 3px 8px; border-bottom: 1px solid var(--line); }
+  table.out td:first-child { color: var(--muted); width: 45%; }
+  button.act, input[type=number] { font: inherit; padding: 6px 12px; border: 1px solid var(--line);
+        border-radius: 8px; background: var(--card); color: var(--fg); }
+  button.act { cursor: pointer; }
+  button.act:hover:not(:disabled) { border-color: var(--accent); }
+  button.act:disabled { opacity: 0.45; cursor: default; }
+  input[type=number] { width: 80px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+  textarea { width: 100%; min-height: 110px; font: 0.82rem ui-monospace, Menlo, Consolas, monospace;
+             padding: 8px; border: 1px solid var(--line); border-radius: 8px;
+             background: var(--card); color: var(--fg); }
+  input[type=range] { flex: 1 1 160px; }
+  ol.steps { position: relative; margin: 8px 0 0; padding: 0; list-style: none; max-height: 220px; overflow: auto;
+             border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+  ol.steps li { padding: 4px 10px; font: 0.85rem ui-monospace, Menlo, Consolas, monospace; cursor: pointer;
+                border-bottom: 1px solid var(--line); }
+  ol.steps li[aria-current="true"] { background: var(--accent); color: var(--bg); }
+  ol.steps li.bad { color: var(--bad); }
+  ol.steps li[aria-current="true"].bad { color: var(--bg); }
+  footer { margin-top: 28px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Tic-Tac-Toe: play and replay</h1>
+  <p class="muted">A companion to my UVM verification project. The rules on this page are the same ones the
+  testbench checks against. Play a game, or paste a simulation log and step through it.</p>
+
+  <div class="tabs" role="tablist">
+    <button id="tab-play" role="tab" aria-selected="true" aria-controls="play">Play</button>
+    <button id="tab-replay" role="tab" aria-selected="false" aria-controls="replay">Replay a log</button>
+  </div>
+
+  <section id="play" role="tabpanel" aria-labelledby="tab-play">
+    <div class="row">
+      <div>
+        <div class="board" id="play-board"></div>
+        <div class="controls"><button class="act" id="new-game">New game</button></div>
+      </div>
+      <div class="panel">
+        <p class="status" id="play-status" aria-live="polite"></p>
+        <h2>Engine outputs</h2>
+        <p class="muted">The same signals the testbench monitor reads after every move.</p>
+        <table class="out" id="play-out"></table>
+        <h2>Try an illegal move</h2>
+        <p class="muted">Send a square number from 0 to 15. Squares 9 to 15 do not exist, so the engine rejects them.</p>
+        <div class="controls">
+          <input type="number" id="manual" min="0" max="15" value="9" aria-label="square number">
+          <button class="act" id="send">Send</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="replay" role="tabpanel" aria-labelledby="tab-replay" hidden>
+    <p class="muted">Paste the <code>[MON]</code> lines from <code>sim_last.log</code> (or any run of the testbench),
+    or load the sample. The page also checks every step against the game rules, a bit like a small scoreboard.
+    Logs should start from the beginning of a game.</p>
+    <textarea id="log" placeholder="UVM_INFO ... [MON] pos=4 new_game=0 | x=000010000 o=000000000 turn=1 over=0 illegal=0 winner=0" aria-label="log text"></textarea>
+    <div class="controls">
+      <button class="act" id="load">Load log</button>
+      <button class="act" id="sample">Load sample</button>
+      <span class="muted" id="load-msg"></span>
+    </div>
+    <div class="row">
+      <div>
+        <div class="board static" id="replay-board"></div>
+        <div class="controls">
+          <button class="act" id="prev" disabled>Prev</button>
+          <button class="act" id="play-pause" disabled>Play</button>
+          <button class="act" id="next" disabled>Next</button>
+        </div>
+        <div class="controls"><input type="range" id="scrub" min="0" max="0" value="0" aria-label="step" disabled></div>
+      </div>
+      <div class="panel">
+        <p class="status" id="replay-status" aria-live="polite">No log loaded.</p>
+        <p class="muted" id="replay-info"></p>
+        <table class="out" id="replay-out"></table>
+      </div>
+    </div>
+    <ol class="steps" id="steps" aria-label="all steps"></ol>
+  </section>
+
+  <footer class="muted">
+    Source and testbench: <a href="https://github.com/NnennaN123/uvm-tictactoe-verification">uvm-tictactoe-verification</a>.
+    This page is a viewer. It does not run the simulation.
+  </footer>
+</main>
+
+<script>
+// ---------- game rules (same as docs/SPEC.md) ----------
+const LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+
+function emptyState() { return { bx: 0, bo: 0, turn: 0, winner: 0, over: 0, illegal: 0 }; }
+
+function winLine(b) { return LINES.find(l => l.every(i => (b >> i) & 1)) || null; }
+
+// One item: a new game, or a move to square pos (0 to 15). Returns the next state.
+function stepState(s, pos, newGame) {
+  if (newGame) return emptyState();
+  const n = { bx: s.bx, bo: s.bo, turn: s.turn, winner: s.winner, over: s.over, illegal: 0 };
+  if (s.over || pos > 8 || pos < 0 || (((s.bx | s.bo) >> pos) & 1)) { n.illegal = 1; return n; }
+  if (!s.turn) n.bx |= 1 << pos; else n.bo |= 1 << pos;
+  if (winLine(n.bx)) { n.winner = 1; n.over = 1; }
+  else if (winLine(n.bo)) { n.winner = 2; n.over = 1; }
+  else if ((n.bx | n.bo) === 0x1FF) { n.winner = 3; n.over = 1; }
+  if (!n.over) n.turn ^= 1;
+  return n;
+}
+
+function bits(n) { return n.toString(2).padStart(9, "0"); }
+
+function statusText(s) {
+  if (s.winner === 1) return "X wins";
+  if (s.winner === 2) return "O wins";
+  if (s.winner === 3) return "Draw";
+  return s.turn ? "O to move" : "X to move";
+}
+
+// ---------- log parsing ----------
+const MON = /\[MON\]\s*pos=(\d+)\s+new_game=([01])\s*\|\s*x=([01]{9})\s+o=([01]{9})\s+turn=([01])\s+over=([01])\s+illegal=([01])\s+winner=(\d)/;
+
+function parseLog(text) {
+  const steps = [];
+  for (const line of text.split(/\r?\n/)) {
+    const m = MON.exec(line);
+    if (!m) continue;
+    steps.push({ pos: +m[1], newGame: +m[2], bx: parseInt(m[3], 2), bo: parseInt(m[4], 2),
+                 turn: +m[5], over: +m[6], illegal: +m[7], winner: +m[8] });
+  }
+  return steps;
+}
+
+// Run the rules over the logged items and compare with what the log says happened.
+function checkSteps(steps) {
+  let model = emptyState();
+  return steps.map(st => {
+    model = stepState(model, st.pos, st.newGame);
+    const diffs = [];
+    if (st.bx !== model.bx) diffs.push(`board_x log ${bits(st.bx)} rules ${bits(model.bx)}`);
+    if (st.bo !== model.bo) diffs.push(`board_o log ${bits(st.bo)} rules ${bits(model.bo)}`);
+    if (st.turn !== model.turn) diffs.push(`turn log ${st.turn} rules ${model.turn}`);
+    if (st.winner !== model.winner) diffs.push(`winner log ${st.winner} rules ${model.winner}`);
+    if (st.over !== model.over) diffs.push(`game_over log ${st.over} rules ${model.over}`);
+    if (st.illegal !== model.illegal) diffs.push(`illegal log ${st.illegal} rules ${model.illegal}`);
+    return diffs;
+  });
+}
+
+const SAMPLE_LOG = `UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=0 new_game=1 | x=000000000 o=000000000 turn=0 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=0 new_game=0 | x=000000001 o=000000000 turn=1 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=3 new_game=0 | x=000000001 o=000001000 turn=0 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=1 new_game=0 | x=000000011 o=000001000 turn=1 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=4 new_game=0 | x=000000011 o=000011000 turn=0 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=2 new_game=0 | x=000000111 o=000011000 turn=0 over=1 illegal=0 winner=1
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=5 new_game=0 | x=000000111 o=000011000 turn=0 over=1 illegal=1 winner=1
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=0 new_game=1 | x=000000000 o=000000000 turn=0 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=0 new_game=0 | x=000000001 o=000000000 turn=1 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=3 new_game=0 | x=000000001 o=000001000 turn=0 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=1 new_game=0 | x=000000011 o=000001000 turn=1 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=4 new_game=0 | x=000000011 o=000011000 turn=0 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=8 new_game=0 | x=100000011 o=000011000 turn=1 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=5 new_game=0 | x=100000011 o=000111000 turn=1 over=1 illegal=0 winner=2
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=6 new_game=0 | x=100000011 o=000111000 turn=1 over=1 illegal=1 winner=2
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=0 new_game=1 | x=000000000 o=000000000 turn=0 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=0 new_game=0 | x=000000001 o=000000000 turn=1 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=1 new_game=0 | x=000000001 o=000000010 turn=0 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=4 new_game=0 | x=000010001 o=000000010 turn=1 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=2 new_game=0 | x=000010001 o=000000110 turn=0 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=8 new_game=0 | x=100010001 o=000000110 turn=0 over=1 illegal=0 winner=1
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=0 new_game=1 | x=000000000 o=000000000 turn=0 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=2 new_game=0 | x=000000100 o=000000000 turn=1 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=0 new_game=0 | x=000000100 o=000000001 turn=0 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=4 new_game=0 | x=000010100 o=000000001 turn=1 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=1 new_game=0 | x=000010100 o=000000011 turn=0 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=6 new_game=0 | x=001010100 o=000000011 turn=0 over=1 illegal=0 winner=1
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=0 new_game=1 | x=000000000 o=000000000 turn=0 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=0 new_game=0 | x=000000001 o=000000000 turn=1 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=1 new_game=0 | x=000000001 o=000000010 turn=0 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=2 new_game=0 | x=000000101 o=000000010 turn=1 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=4 new_game=0 | x=000000101 o=000010010 turn=0 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=3 new_game=0 | x=000001101 o=000010010 turn=1 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=5 new_game=0 | x=000001101 o=000110010 turn=0 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=7 new_game=0 | x=010001101 o=000110010 turn=1 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=6 new_game=0 | x=010001101 o=001110010 turn=0 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=8 new_game=0 | x=110001101 o=001110010 turn=0 over=1 illegal=0 winner=3
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=0 new_game=0 | x=110001101 o=001110010 turn=0 over=1 illegal=1 winner=3
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=0 new_game=1 | x=000000000 o=000000000 turn=0 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=4 new_game=0 | x=000010000 o=000000000 turn=1 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=4 new_game=0 | x=000010000 o=000000000 turn=1 over=0 illegal=1 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=9 new_game=0 | x=000010000 o=000000000 turn=1 over=0 illegal=1 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=15 new_game=0 | x=000010000 o=000000000 turn=1 over=0 illegal=1 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=0 new_game=0 | x=000010000 o=000000001 turn=0 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=0 new_game=1 | x=000000000 o=000000000 turn=0 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=4 new_game=0 | x=000010000 o=000000000 turn=1 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=0 new_game=1 | x=000000000 o=000000000 turn=0 over=0 illegal=0 winner=0
+UVM_INFO tb/ttt_pkg.sv(112) @ 0: uvm_test_top.env.agt.mon [MON] pos=4 new_game=0 | x=000010000 o=000000000 turn=1 over=0 illegal=0 winner=0`;
+
+if (typeof module !== "undefined") {
+  module.exports = { emptyState, stepState, winLine, parseLog, checkSteps, bits, statusText, SAMPLE_LOG };
+}
+
+// ---------- page ----------
+if (typeof document !== "undefined") {
+  const $ = id => document.getElementById(id);
+
+  function makeBoard(el, onClick) {
+    el.innerHTML = "";
+    for (let i = 0; i < 9; i++) {
+      const b = document.createElement("button");
+      b.className = "sq"; b.dataset.i = i;
+      if (onClick) b.addEventListener("click", () => onClick(i));
+      else { b.tabIndex = -1; b.disabled = true; }
+      el.appendChild(b);
+    }
+  }
+
+  function drawBoard(el, bx, bo, winner) {
+    const line = winner === 1 ? winLine(bx) : winner === 2 ? winLine(bo) : null;
+    for (const b of el.children) {
+      const i = +b.dataset.i;
+      const isX = (bx >> i) & 1, isO = (bo >> i) & 1;
+      b.textContent = isX ? "X" : isO ? "O" : "";
+      b.className = "sq" + (isX ? " x" : isO ? " o" : "") + (line && line.includes(i) ? " win" : "");
+      b.setAttribute("aria-label", `square ${i}, ${isX ? "X" : isO ? "O" : "empty"}`);
+    }
+  }
+
+  function drawOut(table, s) {
+    const rows = [["board_x", bits(s.bx)], ["board_o", bits(s.bo)], ["turn", s.turn],
+                  ["winner", s.winner], ["game_over", s.over], ["illegal", s.illegal]];
+    table.innerHTML = rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join("");
+  }
+
+  // tabs
+  function showTab(name) {
+    for (const t of ["play", "replay"]) {
+      $(t).hidden = t !== name;
+      $("tab-" + t).setAttribute("aria-selected", String(t === name));
+    }
+    if (name !== "replay") stopPlayback();
+  }
+  $("tab-play").onclick = () => showTab("play");
+  $("tab-replay").onclick = () => showTab("replay");
+
+  // play mode
+  let game = emptyState();
+  function playMove(pos) {
+    const next = stepState(game, pos, 0);
+    game = next;
+    renderPlay();
+    if (next.illegal) {
+      const cell = $("play-board").children[pos];
+      if (cell) { cell.classList.add("flash"); setTimeout(() => cell.classList.remove("flash"), 450); }
+    }
+  }
+  function renderPlay() {
+    drawBoard($("play-board"), game.bx, game.bo, game.winner);
+    drawOut($("play-out"), game);
+    const st = $("play-status");
+    if (game.illegal) { st.textContent = "Illegal move: nothing changed. " + statusText(game); st.className = "status bad"; }
+    else { st.textContent = statusText(game); st.className = "status" + (game.winner ? " good" : ""); }
+  }
+  makeBoard($("play-board"), playMove);
+  $("new-game").onclick = () => { game = emptyState(); renderPlay(); };
+  $("send").onclick = () => {
+    const v = parseInt($("manual").value, 10);
+    if (Number.isNaN(v) || v < 0 || v > 15) { $("play-status").textContent = "Enter a number from 0 to 15."; return; }
+    playMove(v);
+  };
+  renderPlay();
+
+  // replay mode
+  let steps = [], diffs = [], idx = 0, timer = null;
+  makeBoard($("replay-board"), null);
+
+  function stopPlayback() {
+    if (timer) { clearInterval(timer); timer = null; }
+    $("play-pause").textContent = "Play";
+  }
+
+  function describe(i) {
+    const st = steps[i];
+    if (st.newGame) return "new game";
+    return `move to square ${st.pos}` + (st.illegal ? " (rejected)" : "");
+  }
+
+  function renderReplay() {
+    if (!steps.length) return;
+    const st = steps[idx];
+    drawBoard($("replay-board"), st.bx, st.bo, st.winner);
+    drawOut($("replay-out"), st);
+    $("replay-info").textContent = `Step ${idx + 1} of ${steps.length}: ${describe(idx)}. ${statusText(st)}.`;
+    const d = diffs[idx];
+    const status = $("replay-status");
+    if (d.length) { status.textContent = "Differs from the rules: " + d.join("; "); status.className = "status bad"; }
+    else { status.textContent = "Matches the rules"; status.className = "status good"; }
+    $("scrub").value = idx;
+    $("prev").disabled = idx === 0;
+    $("next").disabled = idx === steps.length - 1;
+    for (const li of $("steps").children) li.removeAttribute("aria-current");
+    const cur = $("steps").children[idx];
+    cur.setAttribute("aria-current", "true");
+    const list = $("steps");   // scroll only the list, not the whole page
+    if (cur.offsetTop < list.scrollTop || cur.offsetTop + cur.offsetHeight > list.scrollTop + list.clientHeight)
+      list.scrollTop = cur.offsetTop - list.clientHeight / 2;
+  }
+
+  function load(text) {
+    stopPlayback();
+    steps = parseLog(text);
+    diffs = checkSteps(steps);
+    idx = 0;
+    if (!steps.length) {
+      $("load-msg").textContent = "No [MON] lines found.";
+      $("steps").innerHTML = "";
+      for (const id of ["prev", "next", "play-pause", "scrub"]) $(id).disabled = true;
+      $("replay-status").textContent = "No log loaded."; $("replay-status").className = "status";
+      $("replay-info").textContent = ""; $("replay-out").innerHTML = "";
+      drawBoard($("replay-board"), 0, 0, 0);
+      return;
+    }
+    const bad = diffs.filter(d => d.length).length;
+    $("load-msg").textContent = `${steps.length} steps loaded, ${bad} differ from the rules.`;
+    $("steps").innerHTML = steps.map((s, i) =>
+      `<li data-i="${i}" class="${diffs[i].length ? "bad" : ""}">${String(i + 1).padStart(2, "0")}  ${describe(i)}</li>`).join("");
+    for (const li of $("steps").children) li.onclick = () => { stopPlayback(); idx = +li.dataset.i; renderReplay(); };
+    $("scrub").max = steps.length - 1;
+    for (const id of ["play-pause", "scrub"]) $(id).disabled = false;
+    renderReplay();
+  }
+
+  $("load").onclick = () => load($("log").value);
+  $("sample").onclick = () => { $("log").value = SAMPLE_LOG; load(SAMPLE_LOG); };
+  $("prev").onclick = () => { stopPlayback(); if (idx > 0) { idx--; renderReplay(); } };
+  $("next").onclick = () => { stopPlayback(); if (idx < steps.length - 1) { idx++; renderReplay(); } };
+  $("scrub").oninput = e => { stopPlayback(); idx = +e.target.value; renderReplay(); };
+  $("play-pause").onclick = () => {
+    if (timer) { stopPlayback(); return; }
+    if (idx >= steps.length - 1) idx = 0;
+    $("play-pause").textContent = "Pause";
+    renderReplay();
+    timer = setInterval(() => {
+      if (idx >= steps.length - 1) { stopPlayback(); return; }
+      idx++; renderReplay();
+    }, 700);
+  };
+}
+</script>
+</body>
+</html>

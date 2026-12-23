@@ -55,3 +55,4 @@ UVM tests pass or fail by the report summary (`UVM_ERROR : 0`, `UVM_FATAL : 0`),
 ## License
 
 MIT. See [LICENSE](LICENSE).
+Play it or replay a log: https://nnennan123.github.io/uvm-tictactoe-verification/
