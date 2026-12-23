@@ -2,7 +2,6 @@
 
 A UVM testbench for a tic-tac-toe game engine, built to practice pre-silicon design verification. The engine is the design under test. The testbench checks it with a reference-model scoreboard, directed and constrained-random sequences, functional coverage, and a mutation table that measures whether the checks can actually fail.
 
-Part of a series of verification projects: [SIMT GPU core](https://github.com/NnennaN123/SIMT-GPU-Core-Verification-Environment-) (C++ and Verilator), [regblock-gen](https://github.com/NnennaN123/regblock-gen) (register generator, random, formal and mutation testing), and this one (UVM).
 
 ## The design
 
