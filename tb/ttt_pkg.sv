@@ -117,6 +117,108 @@ package ttt_pkg;
     endclass
 
 
+  // ---------- Section 3b: reference model ----------
+  // A plain class (no UVM) that plays the game from the rules in docs/SPEC.md.
+  // Written from the spec only, without looking at the RTL.
+    class ttt_model;
+        bit [8:0] bx, bo;     // squares owned by X and by O
+        bit       turn;       // 0 = X to move, 1 = O
+        bit [1:0] winner;     // 0 none, 1 X, 2 O, 3 draw
+        bit       over;
+        bit       illegal;    // result of the most recent step
+
+        function new();
+        reset_game();
+        endfunction
+
+        function void reset_game();
+            bx = 9'b0;
+            bo = 9'b0;
+            turn = 1'b0;
+            winner = 2'd0;
+            over = 1'b0;
+            illegal = 1'b0;
+        endfunction
+
+        function bit has_line(bit [8:0] b);
+            if ((b[0] & b[1] & b[2]) | (b[3] & b[4] & b[5]) | (b[6] & b[7] & b[8]) |
+                (b[0] & b[3] & b[6]) | (b[1] & b[4] & b[7]) | (b[2] & b[5] & b[8]) |
+                (b[0] & b[4] & b[8]) | (b[2] & b[4] & b[6]))
+                return 1'b1;
+            else
+                return 1'b0;
+        endfunction
+
+        
+        function void step(bit [3:0] pos, bit new_game);
+            illegal = 1'b0;
+            if (new_game) begin
+                reset_game();
+            end else if (over || (pos > 4'd8) || ((bx | bo) & (1 << pos))) begin
+                illegal = 1'b1;
+            end else begin
+                if (!turn) bx |= (1 << pos);
+                else       bo |= (1 << pos);
+                if (has_line(bx)) begin
+                    winner = 2'd1;
+                    over = 1'b1;
+                end else if (has_line(bo)) begin
+                    winner = 2'd2;
+                    over = 1'b1;
+                end else if ((bx | bo) == 9'h1FF) begin
+                    winner = 2'd3;
+                    over = 1'b1;
+                end
+                if (!over) turn = ~turn;
+            end
+        endfunction
+    endclass
+
+    // ---------- Section 3c: scoreboard ----------
+    // Receives every item the monitor sees, runs it through the model, and compares.
+    class ttt_scoreboard extends uvm_scoreboard;
+        `uvm_component_utils(ttt_scoreboard)
+        uvm_analysis_imp #(ttt_item, ttt_scoreboard) imp;   // receives monitor items
+        ttt_model model;
+        int checks, mismatches;
+
+        function new(string name, uvm_component parent);
+        super.new(name, parent);
+        endfunction
+
+        function void build_phase(uvm_phase phase);
+        super.build_phase(phase);
+        imp   = new("imp", this);
+        model = new();
+        endfunction
+
+        // Called by the monitor's ap.write(t).
+        function void write(ttt_item t);
+        string bad;
+        model.step(t.move_pos, t.new_game);
+        checks++;
+        bad = "";
+        if (t.board_x   !== model.bx)      bad = {bad, $sformatf(" board_x got %b exp %b;", t.board_x, model.bx)};
+        if (t.board_o   !== model.bo)      bad = {bad, $sformatf(" board_o got %b exp %b;", t.board_o, model.bo)};
+        if (t.turn      !== model.turn)    bad = {bad, $sformatf(" turn got %0b exp %0b;", t.turn, model.turn)};
+        if (t.winner    !== model.winner)  bad = {bad, $sformatf(" winner got %0d exp %0d;", t.winner, model.winner)};
+        if (t.game_over !== model.over)    bad = {bad, $sformatf(" game_over got %0b exp %0b;", t.game_over, model.over)};
+        if (t.illegal   !== model.illegal) bad = {bad, $sformatf(" illegal got %0b exp %0b;", t.illegal, model.illegal)};
+        if (bad != "") begin
+            mismatches++;
+            `uvm_error("SCB", {"mismatch on ", t.convert2string(), " ->", bad})
+        end
+        endfunction
+
+        function void report_phase(uvm_phase phase);
+        `uvm_info("SCB", $sformatf("%0d checks, %0d mismatches", checks, mismatches), UVM_LOW)
+        // A test that checks nothing is not a pass (same idea as the silent-pass check in B).
+        if (checks == 0) begin
+            `uvm_error("SCB", "scoreboard saw no transactions")
+        end
+        endfunction
+    endclass
+
     // ---------- Section 4: agent and environment ----------
   // The agent bundles sequencer, driver and monitor for one interface.
     class ttt_agent extends uvm_agent;
@@ -145,10 +247,11 @@ package ttt_pkg;
         endfunction
     endclass
 
-    // The environment holds the agent. The scoreboard joins it in C4.
+    // The environment holds the agent.
     class ttt_env extends uvm_env;
         `uvm_component_utils(ttt_env)
-        ttt_agent agt;
+        ttt_agent      agt;
+        ttt_scoreboard scb;
 
         function new(string name, uvm_component parent);
         super.new(name, parent);
@@ -157,6 +260,12 @@ package ttt_pkg;
         function void build_phase(uvm_phase phase);
         super.build_phase(phase);
         agt = ttt_agent::type_id::create("agt", this);
+        scb = ttt_scoreboard::type_id::create("scb", this);
+        endfunction
+
+        function void connect_phase(uvm_phase phase);
+        super.connect_phase(phase);
+        agt.mon.ap.connect(scb.imp);   // monitor broadcasts, scoreboard listens
         endfunction
     endclass
 
