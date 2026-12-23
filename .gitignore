@@ -9,3 +9,5 @@ xsim.covdb/
 xsim.codeCov/
 work/
 *.vcd
+directed.txt
+random.txt

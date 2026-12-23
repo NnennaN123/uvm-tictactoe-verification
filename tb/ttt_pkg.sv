@@ -320,5 +320,125 @@ package ttt_pkg;
         endtask
     endclass
 
-endpackage
 
+      // ---------- Section 6: sequence library ----------
+  // Base class with two helpers, so the real sequences read like a list of moves.
+  class ttt_base_seq extends uvm_sequence #(ttt_item);
+    `uvm_object_utils(ttt_base_seq)
+
+    function new(string name = "ttt_base_seq");
+      super.new(name);
+    endfunction
+
+    task send(logic [3:0] p);
+      ttt_item t = ttt_item::type_id::create("t");
+      start_item(t);
+      t.move_pos = p;
+      t.new_game = 0;
+      finish_item(t);
+    endtask
+
+    task restart();
+      ttt_item t = ttt_item::type_id::create("t");
+      start_item(t);
+      t.move_pos = 0;
+      t.new_game = 1;
+      finish_item(t);
+    endtask
+  endclass
+
+  // Directed: one scenario per rule in docs/SPEC.md.
+  class ttt_directed_seq extends ttt_base_seq;
+        `uvm_object_utils(ttt_directed_seq)
+
+        function new(string name = "ttt_directed_seq");
+        super.new(name);
+        endfunction
+
+        task body();
+        // X wins the top row, then a move after the game is over
+        restart();
+        send(0); send(3); send(1); send(4); send(2);
+        send(5);
+        // O wins the middle row (X plays 0, 1, 8 and never gets a line)
+        restart();
+        send(0); send(3); send(1); send(4); send(8); send(5);
+        send(6);
+        // X wins on the diagonal
+        restart();
+        send(0); send(1); send(4); send(2); send(8);
+        // draw, then a move after the draw
+        restart();
+        send(0); send(1); send(2); send(4); send(3); send(5); send(7); send(6); send(8);
+        send(0);
+        // illegal moves: occupied square, then squares 9 and 15, then a legal move for O
+        restart();
+        send(4); send(4); send(9); send(15); send(0);
+        // new game in the middle of a game
+        restart();
+        send(4);
+        restart();
+        send(4);
+        endtask
+    endclass
+
+
+    // Random: n items, about 8% new games, about 10% of moves aimed at squares 9 to 15.
+  class ttt_random_seq extends ttt_base_seq;
+        `uvm_object_utils(ttt_random_seq)
+        int unsigned n = 200;
+
+        function new(string name = "ttt_random_seq");
+        super.new(name);
+        endfunction
+
+        task body();
+        repeat (n) begin
+            ttt_item t = ttt_item::type_id::create("t");
+            start_item(t);
+            if (!t.randomize() with {
+                new_game dist {0 :/ 92, 1 :/ 8};
+                move_pos dist {[0:8] :/ 90, [9:15] :/ 10};
+                }) begin
+            `uvm_fatal("RAND", "randomize failed")
+            end
+            finish_item(t);
+        end
+        endtask
+  endclass
+
+  class ttt_directed_test extends ttt_one_move_test;
+        `uvm_component_utils(ttt_directed_test)
+
+        function new(string name, uvm_component parent);
+        super.new(name, parent);
+        endfunction
+
+        task run_phase(uvm_phase phase);
+        ttt_directed_seq seq;
+        phase.raise_objection(this);
+        seq = ttt_directed_seq::type_id::create("seq");
+        seq.start(env.agt.sqr);
+        #100;
+        phase.drop_objection(this);
+        endtask
+  endclass
+
+  class ttt_random_test extends ttt_one_move_test;
+        `uvm_component_utils(ttt_random_test)
+
+        function new(string name, uvm_component parent);
+        super.new(name, parent);
+        endfunction
+
+        task run_phase(uvm_phase phase);
+        ttt_random_seq seq;
+        phase.raise_objection(this);
+        seq = ttt_random_seq::type_id::create("seq");
+        seq.n = 500;
+        seq.start(env.agt.sqr);
+        #100;
+        phase.drop_objection(this);
+        endtask
+  endclass
+endpackage

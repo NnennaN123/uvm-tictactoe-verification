@@ -57,9 +57,9 @@ module ttt_engine (
       end else if (legal) begin
         board_x <= nx;
         board_o <= no;
-        if (wins(no)) begin
+        if (wins(nx)) begin
           winner <= 2'd1;  game_over <= 1'b1;
-        end else if (wins(nx)) begin
+        end else if (wins(no)) begin
           winner <= 2'd2;  game_over <= 1'b1;
         end else if ((nx | no) == 9'h1FF) begin
           winner <= 2'd3;  game_over <= 1'b1;
