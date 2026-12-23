@@ -12,3 +12,5 @@ work/
 directed.txt
 random.txt
 mutate_debug.txt
+__pycache__/
+*.pyc
